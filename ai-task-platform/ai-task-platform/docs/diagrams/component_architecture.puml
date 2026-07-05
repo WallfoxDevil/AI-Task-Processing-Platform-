@@ -1,0 +1,29 @@
+@startuml component_architecture
+title AI Task Processing Platform - Component Architecture
+
+skinparam componentStyle rectangle
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+
+actor "User" as user
+
+package "Kubernetes Cluster (namespace: ai-task-platform)" {
+  component "React Frontend\n(nginx, non-root)" as frontend
+  component "Express Backend API\n(JWT, Helmet, Rate Limit)" as backend
+  queue "Redis\n(FIFO task queue)" as redis
+  database "MongoDB\n(users, tasks)" as mongo
+  component "Python Worker\n(N replicas, HPA)" as worker
+}
+
+component "Ingress\n(nginx-ingress + TLS)" as ingress
+
+user --> ingress : HTTPS
+ingress --> frontend : "/"
+ingress --> backend : "/api"
+backend --> mongo : read/write tasks & users
+backend --> redis : LPUSH task id
+worker --> redis : BRPOP task id
+worker --> mongo : update status/result/logs
+frontend --> backend : REST calls (polling)
+
+@enduml

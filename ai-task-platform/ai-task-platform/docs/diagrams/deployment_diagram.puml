@@ -1,0 +1,57 @@
+@startuml deployment_diagram
+title Kubernetes + GitOps Deployment View
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+
+node "Developer Machine" {
+  artifact "git push" as push
+}
+
+node "GitHub - Application Repo\n(ai-task-platform)" as appRepo
+
+node "GitHub Actions CI/CD" {
+  component "Lint\n(ESLint / flake8+pytest)" as lint
+  component "Build & Push Images" as build
+  component "Update Infra Repo\n(kustomize edit set image)" as updateInfra
+}
+
+node "Docker Hub" {
+  artifact "ai-task-backend:sha" as imgBackend
+  artifact "ai-task-frontend:sha" as imgFrontend
+  artifact "ai-task-worker:sha" as imgWorker
+}
+
+node "GitHub - Infrastructure Repo\n(ai-task-infra)" as infraRepo
+
+node "Argo CD\n(auto-sync + self-heal)" as argocd
+
+node "Kubernetes Cluster" {
+  node "namespace: ai-task-platform" {
+    component "frontend Deployment" as fe
+    component "backend Deployment" as be
+    component "worker Deployment\n+ HPA" as wk
+    component "mongo StatefulSet" as mg
+    component "redis Deployment" as rd
+  }
+}
+
+push --> appRepo
+appRepo --> lint
+lint --> build
+build --> imgBackend
+build --> imgFrontend
+build --> imgWorker
+build --> updateInfra
+updateInfra --> infraRepo : commit new image tags
+infraRepo --> argocd : detects new commit
+argocd --> fe
+argocd --> be
+argocd --> wk
+argocd --> mg
+argocd --> rd
+imgBackend ..> be : pulled at deploy time
+imgFrontend ..> fe : pulled at deploy time
+imgWorker ..> wk : pulled at deploy time
+
+@enduml

@@ -1,0 +1,86 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: ai-task-platform
+  labels:
+    app: worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      containers:
+        - name: worker
+          image: docker.io/YOUR_DOCKERHUB_USERNAME/ai-task-worker:latest
+          envFrom:
+            - configMapRef:
+                name: app-config
+          resources:
+            requests:
+              cpu: 150m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          # Worker has no HTTP server, so liveness/readiness use lightweight
+          # exec probes that verify the process can still reach Redis.
+          livenessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - "import redis,os,sys; redis.Redis.from_url(os.environ.get('REDIS_URL')).ping()"
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - "import redis,os,sys; redis.Redis.from_url(os.environ.get('REDIS_URL')).ping()"
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+      imagePullSecrets:
+        - name: dockerhub-credentials
+---
+# Worker Scaling Support: HPA scales worker replicas based on CPU load,
+# which correlates with queue backlog under sustained processing.
+# For scaling directly on queue depth, pair this with KEDA (ScaledObject
+# on Redis list length) in a production setup — noted in architecture doc.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: worker-hpa
+  namespace: ai-task-platform
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: worker
+  minReplicas: 2
+  maxReplicas: 15
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 65
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 120
+    scaleUp:
+      stabilizationWindowSeconds: 30

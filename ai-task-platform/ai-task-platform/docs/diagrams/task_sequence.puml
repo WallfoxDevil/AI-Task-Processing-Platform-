@@ -1,0 +1,37 @@
+@startuml task_sequence
+title Task Processing Workflow (Sequence)
+
+actor User
+participant "React Frontend" as FE
+participant "Express Backend" as BE
+queue "Redis Queue" as Q
+participant "Python Worker" as W
+database "MongoDB" as DB
+
+User -> FE : Fill task form, click "Run Task"
+FE -> BE : POST /api/tasks (JWT auth)
+BE -> DB : insert Task {status: PENDING}
+BE -> Q : LPUSH task_id
+BE --> FE : 201 Created {task}
+FE --> User : Show task as PENDING
+
+loop every 2-3 seconds
+  FE -> BE : GET /api/tasks/:id
+  BE -> DB : find task
+  BE --> FE : task {status, result, logs}
+end
+
+W -> Q : BRPOP task_id (blocking)
+W -> DB : update {status: RUNNING}
+W -> W : run operation (uppercase/lowercase/\nreverse/word count)
+alt success
+  W -> DB : update {status: SUCCESS, result, logs}
+else failure
+  W -> DB : update {status: FAILED, error, logs}
+end
+
+FE -> BE : GET /api/tasks/:id (next poll)
+BE --> FE : task {status: SUCCESS/FAILED, result}
+FE --> User : Show final result
+
+@enduml
